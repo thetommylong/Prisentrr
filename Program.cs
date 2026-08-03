@@ -1,36 +1,57 @@
-﻿namespace Prisentrr;
-
-using System;
-using Avalonia;
+﻿using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
+using Serilog;
 
-class Program
+namespace Prisentrr;
+
+internal abstract class Program
 {
     [STAThread]
-    static void Main(string[] args)
+    private static void Main(string[] args)
     {
-        var duplicator = new ScreenDuplicator();
+        Log.Logger = new LoggerConfiguration()
+            .MinimumLevel.Debug()
+            .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}")
+            .WriteTo.File("logs/app_log.txt", rollingInterval: RollingInterval.Day, outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}")
+            .CreateLogger();
 
-        var builder = AppBuilder.Configure<Application>()
-            .UsePlatformDetect();
-
-        var lifetime = new Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+        try
         {
-            Args = args
-        };
+            Log.Information("Prisentrr is starting up...");
 
-        builder.SetupWithLifetime(lifetime);
+            var duplicator = new ScreenDuplicator();
 
-        if (Application.Current != null)
-        {
-            Application.Current.Styles.Add(new FluentTheme());
-            
-            var window = new PreviewWindow(duplicator);
-            lifetime.MainWindow = window;
+            var builder = AppBuilder.Configure<Application>()
+                .UsePlatformDetect()
+                .LogToTrace(); // Optional: captures internal Avalonia framework logs if needed
 
-            _ = new TrayIconManager(window);
+            var lifetime = new ClassicDesktopStyleApplicationLifetime
+            {
+                Args = args
+            };
+
+            builder.SetupWithLifetime(lifetime);
+
+            if (Application.Current != null)
+            {
+                Application.Current.Styles.Add(new FluentTheme());
+
+                var window = new PreviewWindow(duplicator);
+                lifetime.MainWindow = window;
+
+                _ = new TrayIconManager(window);
+            }
+
+            lifetime.Start(args);
         }
-
-        lifetime.Start(args);
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "Application terminated unexpectedly.");
+        }
+        finally
+        {
+            Log.CloseAndFlush();
+        }
     }
 }
