@@ -1,45 +1,170 @@
-namespace Interface;
+namespace Prisentrr;
 
 using System;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using Duplicator;
+
+public enum Location
+{
+    Auto,
+    Left,
+    Right,
+    Top,
+    Bottom,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight
+}
 
 public class PreviewWindow : Window
 {
-    private readonly ScreenDuplicator _duplicator;
+    public readonly ScreenDuplicator Duplicator;
     private readonly Image _previewImage;
     private WriteableBitmap? _bitmap;
+    private bool _isClickThroughApplied;
+    public bool IsMouseOnExternal;
+
+    private Location _dockedLocation;
+
+    public Location DockedLocation
+    {
+        get => _dockedLocation;
+        set
+        {
+            _dockedLocation = value;
+            PositionWindowOnIntegratedEdge();
+        }
+    }
+
+    // Active semi-transparent target opacity (80% opaque)
+    private const double ActiveOpacity = 0.80;
+    
+    public event EventHandler? StateChanged;
 
     public PreviewWindow(ScreenDuplicator duplicator)
     {
-        _duplicator = duplicator;
+        Duplicator = duplicator;
 
         Title = "TV Preview";
-        Width = 640;
-        Height = 360;
+        Width = 480;
+        Height = 270;
         Topmost = true;
+
+        WindowDecorations = WindowDecorations.None;
+        ShowInTaskbar = false;
+        
+        // Transparency & Styling
+        TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent, WindowTransparencyLevel.Mica };
+        Background = Avalonia.Media.Brushes.Black;
+        Opacity = 0.0; // Start hidden / faded out
+
+        DockedLocation = Location.Auto;
+        
+        // Configure smooth opacity transition for fancy fading effect
+        Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Window.OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(300)
+            }
+        };
 
         _previewImage = new Image();
         Content = _previewImage;
 
-        _duplicator.FrameCaptured += OnFrameCaptured;
+        Duplicator.FrameCaptured += OnFrameCaptured;
 
-        if (_duplicator.Initialize())
+        if (Duplicator.Initialize())
         {
-            _duplicator.Start();
+            PositionWindowOnIntegratedEdge();
+            Duplicator.Start();
         }
     }
+    
+    public void ToggleVisibility()
+    {
+        if (IsVisible)
+            Hide();
+        else
+            Show();
+        
+        OnStateChanged();
+    }
 
+    protected override void OnOpened(EventArgs e)
+    {
+        base.OnOpened(e);
+        MakeClickThrough();
+        PositionWindowOnIntegratedEdge();
+    }
+    private void PositionWindowOnIntegratedEdge()
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen == null) return;
+
+        var workArea = screen.WorkingArea;
+        var intBounds = Duplicator.InternalBounds;
+        var extBounds = Duplicator.ExternalBounds;
+
+        int windowWidth = (int)(Width > 0 ? Width : 480);
+        int windowHeight = (int)(Height > 0 ? Height : 270);
+
+        double scaling = RenderScaling;
+
+        int waLeft = workArea.X;
+        int waTop = workArea.Y;
+        int waRight = workArea.X + workArea.Width;
+        int waBottom = workArea.Y + workArea.Height;
+
+        int centerX = waLeft + (workArea.Width - windowWidth) / 2;
+        int centerY = waTop + (workArea.Height - windowHeight) / 2;
+
+        var (targetX, targetY) = DockedLocation switch
+        {
+            Location.Left         => (waLeft, centerY),
+            Location.Right        => (waRight - windowWidth, centerY),
+            Location.Top          => (centerX, waTop),
+            Location.Bottom       => (centerX, waBottom - windowHeight),
+            Location.TopLeft      => (waLeft, waTop),
+            Location.TopRight     => (waRight - windowWidth, waTop),
+            Location.BottomLeft   => (waLeft, waBottom - windowHeight),
+            Location.BottomRight  => (waRight - windowWidth, waBottom - windowHeight),
+            _ => extBounds switch 
+            {
+                _ when extBounds.Right <= intBounds.Left => (waLeft, centerY),
+                _ when extBounds.Left >= intBounds.Right  => (waRight - windowWidth, centerY),
+                _ when extBounds.Bottom <= intBounds.Top  => (centerX, waTop),
+                _ when extBounds.Top >= intBounds.Bottom   => (centerX, waBottom - windowHeight),
+                _ => (waLeft, centerY)
+            }
+        };
+
+        Position = new PixelPoint(targetX, targetY);
+    }
     private void OnFrameCaptured(object? sender, CapturedFrame frame)
     {
-        // Keep Dispatcher.UIThread as fast as possible
         Dispatcher.UIThread.Post(() =>
         {
+            if (GetCursorPos(out POINT cursorPt))
+            {
+                IsMouseOnExternal = Duplicator.ExternalBounds.Contains(cursorPt.X, cursorPt.Y);
+
+                double targetOpacity = IsMouseOnExternal ? ActiveOpacity : 0.0;
+                
+                if (Math.Abs(Opacity - targetOpacity) > 0.001)
+                {
+                    Opacity = targetOpacity;
+                    OnStateChanged(); 
+                }
+            }
+
             UpdatePreviewBitmap(frame);
         });
     }
@@ -68,7 +193,7 @@ public class PreviewWindow : Window
                 NativeMemory.Copy(src + (y * frame.RowPitch), dest + (y * lockedBitmap.RowBytes), (nuint)bytesPerRow);
             }
 
-            if (frame.CursorVisible && frame.CursorX >= 0 && frame.CursorY >= 0)
+            if (frame is { CursorVisible: true, CursorX: >= 0, CursorY: >= 0 })
             {
                 DrawCursorCircle(
                     destPtr: dest,
@@ -77,8 +202,8 @@ public class PreviewWindow : Window
                     height: frame.Height,
                     centerX: frame.CursorX,
                     centerY: frame.CursorY,
-                    radius: 12,                  // Adjust radius size here
-                    colorBgra: 0xFF00FFFF        // Bright Magenta/Yellow dot (Format: 0xAARRGGBB or 0xAABBGGRR)
+                    radius: 16,
+                    colorBgra: 0x0AFFFF00
                 );
             }
         }
@@ -89,14 +214,13 @@ public class PreviewWindow : Window
     private unsafe void DrawCursorCircle(byte* destPtr, int rowBytes, int width, int height, int centerX, int centerY, int radius, uint colorBgra)
     {
         int rSquared = radius * radius;
-        int outerBorderSquared = (radius + 2) * (radius + 2);
 
-        for (int y = -radius - 2; y <= radius + 2; y++)
+        for (int y = -radius; y <= radius; y++)
         {
             int targetY = centerY + y;
             if (targetY < 0 || targetY >= height) continue;
 
-            for (int x = -radius - 2; x <= radius + 2; x++)
+            for (int x = -radius; x <= radius; x++)
             {
                 int targetX = centerX + x;
                 if (targetX < 0 || targetX >= width) continue;
@@ -107,20 +231,56 @@ public class PreviewWindow : Window
 
                 if (distSquared <= rSquared)
                 {
-                    *pixelPtr = colorBgra; 
-                }
-                else if (distSquared <= outerBorderSquared)
-                {
-                    *pixelPtr = 0xFF000000; 
+                    *pixelPtr = colorBgra;
                 }
             }
         }
     }
 
+    private void MakeClickThrough()
+    {
+        if (_isClickThroughApplied) return;
+
+        var handle = TryGetPlatformHandle()?.Handle;
+        if (handle != null && handle != IntPtr.Zero)
+        {
+            int exStyle = GetWindowLong(handle.Value, GWL_EXSTYLE);
+            SetWindowLong(handle.Value, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT | WS_EX_LAYERED);
+            _isClickThroughApplied = true;
+        }
+    }
+    
+    private void OnStateChanged() 
+    {
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
-        _duplicator.Stop();
-        _duplicator.Dispose();
+        Duplicator.Stop();
+        Duplicator.Dispose();
     }
+    
+    // ReSharper disable InconsistentNaming
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TRANSPARENT = 0x00000020;
+    private const int WS_EX_LAYERED = 0x00080000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    // ReSharper restore InconsistentNaming
 }
