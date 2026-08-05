@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
@@ -28,11 +29,55 @@ public class PreviewWindow : Window
 {
     private const double ActiveOpacity = 0.80;
     public readonly ScreenDuplicator Duplicator;
+    private CurtainWindow? _curtainWindow;
     private readonly Image _previewImage;
     private readonly DispatcherTimer _cursorTimer;
     public bool IsMouseOnExternal;
     private WriteableBitmap? _bitmap;
-    private bool _forcedVisibility;
+
+    public bool ForcedVisibility
+    {
+        get;
+        set
+        {
+            field = value;
+            Log.Information("Forced visibility toggled: {Visibility}", ForcedVisibility);
+            UpdateVisibilityState();
+        }
+    }
+
+    public bool IsCurtainActive
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+
+            field = value;
+            Log.Information("Curtain status set to: {IsCurtainActive}", value);
+
+            if (value)
+            {
+                if (_curtainWindow != null)
+                {
+                    _curtainWindow.Close();
+                    _curtainWindow = null;
+                }
+
+                _curtainWindow = new CurtainWindow(Duplicator.ExternalBounds);
+                _curtainWindow.Closed += (_, _) => _curtainWindow = null;
+                _curtainWindow.Show();
+            }
+            else
+            {
+                _curtainWindow?.Close();
+                _curtainWindow = null;
+            }
+
+            UpdateVisibilityState();
+        }
+    }
+    
     private bool _isClickThroughApplied;
 
     private const uint OriginalWidth = 480;
@@ -44,6 +89,7 @@ public class PreviewWindow : Window
         set
         {
             field = value;
+            Settings.Write("scale", value.ToString(CultureInfo.InvariantCulture));
             PositionWindowOnIntegratedEdge();
         }
     }
@@ -54,6 +100,7 @@ public class PreviewWindow : Window
         set
         {
             field = value;
+            Settings.Write("location", value.ToString());
             PositionWindowOnIntegratedEdge();
         }
     }
@@ -62,32 +109,42 @@ public class PreviewWindow : Window
     
     public PreviewWindow(ScreenDuplicator duplicator)
     {
+        Duplicator = duplicator;
+        if (Enum.TryParse<Location>(Settings.Read("location", "Auto").Replace(" ", ""), out var parsedLoc))
+            DockedLocation = parsedLoc;
+        
         Log.Information("Initializing PreviewWindow...");
 
         try
         {
             var hotkeyManager = new GlobalHotkeyManager(this);
 
-            hotkeyManager.Register(1, GlobalHotkeyManager.Modifiers.Control | GlobalHotkeyManager.Modifiers.Alt, Key.L);
+            hotkeyManager.Register(1, GlobalHotkeyManager.Modifiers.Control | GlobalHotkeyManager.Modifiers.Alt, Key.F);
+            hotkeyManager.Register(2, GlobalHotkeyManager.Modifiers.Control | GlobalHotkeyManager.Modifiers.Alt, Key.C);
             hotkeyManager.HotkeyPressed += id =>
             {
-                if (id == 1)
-                {
-                    _forcedVisibility = !_forcedVisibility;
-                    Log.Information("Forced visibility toggled: {Visibility}", _forcedVisibility);
-                    UpdateVisibilityState();
+                switch (id) {
+                    case 1:
+                        ForcedVisibility = !ForcedVisibility;
+                        break;
+                    case 2:
+                        IsCurtainActive = !IsCurtainActive;
+                        break;
                 }
             };
 
-            Duplicator = duplicator;
-
             Title = "TV Preview";
-            Width = OriginalWidth;
-            Height = OriginalHeight;
-            Scale = 1.0;
+
+            if (double.TryParse(Settings.Read("scale", "1"), out var scale))
+            {
+                Scale = scale;
+                Width = OriginalWidth * scale;
+                Height = OriginalHeight * scale;
+            }
+
             Topmost = true;
 
-            WindowDecorations = WindowDecorations.None;
+            SystemDecorations = SystemDecorations.None;
             ShowInTaskbar = false;
 
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent, WindowTransparencyLevel.Mica];
@@ -150,7 +207,7 @@ public class PreviewWindow : Window
 
         OnStateChanged();
     }
-
+    
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
@@ -185,7 +242,7 @@ public class PreviewWindow : Window
 
         var centerX = waLeft + (workArea.Width - windowWidth) / 2;
         var centerY = waTop + (workArea.Height - windowHeight) / 2;
-
+        
         var (targetX, targetY) = DockedLocation switch
         {
             Location.Left => (waLeft, centerY),
@@ -215,7 +272,7 @@ public class PreviewWindow : Window
         {
             bool isCursorInside = GetCursorPos(out var cursorPt) && Duplicator.ExternalBounds.Contains(cursorPt.X, cursorPt.Y);
             
-            IsMouseOnExternal = _forcedVisibility || isCursorInside;
+            IsMouseOnExternal = ForcedVisibility || isCursorInside;
 
             var targetOpacity = IsMouseOnExternal ? ActiveOpacity : 0.0;
 
@@ -369,7 +426,7 @@ public class PreviewWindow : Window
         DeleteObject(hBitmap);
         DeleteDC(hdcMem);
     }
-
+    
     private void MakeClickThrough()
     {
         if (_isClickThroughApplied) return;
@@ -387,7 +444,7 @@ public class PreviewWindow : Window
             Log.Warning("Failed to retrieve platform handle for making window click-through.");
         }
     }
-
+    
     private void OnStateChanged()
     {
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -395,6 +452,7 @@ public class PreviewWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _curtainWindow?.Close();
         base.OnClosed(e);
         Log.Information("PreviewWindow closing. Stopping timer, stopping, and disposing duplicator.");
         

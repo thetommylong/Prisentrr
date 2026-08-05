@@ -11,6 +11,7 @@ public class TrayIconManager : IDisposable
     private readonly List<NativeMenuItem> _positionItems = new();
     private readonly PreviewWindow _targetWindow;
     private readonly NativeMenuItem _toggleItem;
+    private readonly NativeMenuItem _curtainToggleItem;
     private readonly TrayIcon _trayIcon;
 
     public TrayIconManager(PreviewWindow targetWindow)
@@ -31,6 +32,14 @@ public class TrayIconManager : IDisposable
         };
         menu.Items.Add(_toggleItem);
 
+        _curtainToggleItem = new NativeMenuItem("Enable Privacy Curtain");
+        _curtainToggleItem.Click += (_, _) =>
+        {
+            Log.Debug("Tray menu requested to toggle privacy curtain.");
+            _targetWindow.IsCurtainActive = !_targetWindow.IsCurtainActive;
+        };
+        menu.Items.Add(_curtainToggleItem);
+        
         var snapMenu = new NativeMenu();
         menu.Items.Add(new NativeMenuItem { Header = "Position", Menu = snapMenu });
         
@@ -109,7 +118,7 @@ public class TrayIconManager : IDisposable
             var item = new NativeMenuItem
             {
                 Header = $"{option}{labelSuffix}",
-                ToggleType = MenuItemToggleType.Radio,
+                ToggleType = NativeMenuItemToggleType.Radio,
                 IsChecked = option == defaultValue
             };
 
@@ -136,11 +145,12 @@ public class TrayIconManager : IDisposable
     {
         var iconName = "idle.ico";
         if (!_targetWindow.Duplicator.IsAvailable) iconName = "unavailable.ico";
-        else if (!_targetWindow.IsVisible) iconName = "inactive.ico";
+        else if (!_targetWindow.IsVisible) iconName = _targetWindow.IsCurtainActive ? "unavailable.ico" : "inactive.ico";
         else if (_targetWindow.IsMouseOnExternal) iconName = "active.ico";
 
         _trayIcon.Icon = LoadIcon(iconName);
         _toggleItem.Header = _targetWindow.IsVisible ? "Pause Prisentrr" : "Unpause Prisentrr";
+        _curtainToggleItem.Header = _targetWindow.IsCurtainActive ? "Disable Privacy Curtain" : "Enable Privacy Curtain";
     }
 
     private WindowIcon LoadIcon(string iconName)

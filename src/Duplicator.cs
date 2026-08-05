@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using Vortice.Direct3D;
@@ -53,7 +54,16 @@ public class ScreenDuplicator : IDisposable
     private CancellationTokenSource? _stopToken;
     
     public bool IsAvailable => _pipe != null && IsRunning;
-    public double TargetFps { get; set; } = 30;
+
+    public double TargetFps
+    {
+        get;
+        set
+        {
+            field = value;
+            Settings.Write("fps", value.ToString(CultureInfo.InvariantCulture));
+        }
+    }
 
     public ScreenBounds InternalBounds { get; private set; }
     public ScreenBounds ExternalBounds { get; private set; }
@@ -73,6 +83,10 @@ public class ScreenDuplicator : IDisposable
 
     public bool Initialize()
     {
+        if (double.TryParse(Settings.Read("fps", "30"), out var fps)){
+            TargetFps = fps;
+        }
+        
         if (_isInitialized) return true;
 
         Log.Information("Initializing DXGI Factory and enumerating displays...");
@@ -83,10 +97,10 @@ public class ScreenDuplicator : IDisposable
             return false;
         }
 
-        uint i = 0;
+        int i = 0;
         while (factory != null && factory.EnumAdapters1(i, out var adapter).Success)
         {
-            uint j = 0;
+            int j = 0;
             while (adapter.EnumOutputs(j, out var output).Success)
             {
                 var desc = output.Description;
@@ -132,8 +146,8 @@ public class ScreenDuplicator : IDisposable
 
                     var texDesc = new Texture2DDescription
                     {
-                        Width = (uint)Width,
-                        Height = (uint)Height,
+                        Width = Width,
+                        Height = Height,
                         MipLevels = 1,
                         ArraySize = 1,
                         Format = Format.B8G8R8A8_UNorm,
@@ -229,7 +243,6 @@ public class ScreenDuplicator : IDisposable
             }
             catch (Exception ex)
             {
-                // DirectX driver threw an unhandled access loss exception
                 Log.Error(ex, "DirectX driver threw an exception while acquiring next frame. Cleaning up resources.");
                 CleanupResources();
                 continue;
@@ -257,14 +270,29 @@ public class ScreenDuplicator : IDisposable
 
                     if (!positionUpdatedFromDxgi)
                     {
-                        if (GetCursorInfo(out var cursorInfo))
+                        if (GetCursorPos(out var rawPoint))
                         {
-                            _isCursorVisible = (cursorInfo.flags & CURSOR_SHOWING) != 0;
+                            int localX = rawPoint.X - ExternalBounds.Left;
+                            int localY = rawPoint.Y - ExternalBounds.Top;
 
-                            if (_isCursorVisible)
+                            if (rawPoint.X >= ExternalBounds.Left && rawPoint.X < ExternalBounds.Right &&
+                                rawPoint.Y >= ExternalBounds.Top && rawPoint.Y < ExternalBounds.Bottom)
                             {
-                                _lastCursorX = cursorInfo.ptScreenPos.X - _outputDesc.DesktopCoordinates.Left;
-                                _lastCursorY = cursorInfo.ptScreenPos.Y - _outputDesc.DesktopCoordinates.Top;
+                                _lastCursorX = localX;
+                                _lastCursorY = localY;
+
+                                if (GetCursorInfo(out var cursorInfo))
+                                {
+                                    _isCursorVisible = (cursorInfo.flags & CURSOR_SHOWING) != 0;
+                                }
+                                else
+                                {
+                                    _isCursorVisible = true;
+                                }
+                            }
+                            else
+                            {
+                                _isCursorVisible = false;
                             }
                         }
                     }
@@ -272,7 +300,7 @@ public class ScreenDuplicator : IDisposable
                     FrameCaptured?.Invoke(this, new CapturedFrame
                     {
                         DataPointer = mappedBox.DataPointer,
-                        RowPitch = (int)mappedBox.RowPitch,
+                        RowPitch = mappedBox.RowPitch,
                         Width = Width,
                         Height = Height,
                         CursorX = _lastCursorX,
@@ -384,7 +412,11 @@ public class ScreenDuplicator : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorInfo(out CURSORINFO pci);
-
+    
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+    
     [StructLayout(LayoutKind.Sequential)]
     private struct CURSORINFO
     {
