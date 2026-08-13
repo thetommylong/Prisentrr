@@ -1,4 +1,7 @@
-﻿using Avalonia;
+﻿// Copyright (C) 2026 @thetommylong
+// SPDX-License-Identifier: GPL-3.0-only
+
+using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
 using Serilog;

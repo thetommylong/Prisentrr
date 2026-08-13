@@ -1,3 +1,6 @@
+// Copyright (C) 2026 @thetommylong
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System.Globalization;
 using System.Runtime.InteropServices;
 using SharpGen.Runtime;
@@ -61,7 +64,7 @@ public class ScreenDuplicator : IDisposable
         set
         {
             field = value;
-            Settings.Write("fps", value.ToString(CultureInfo.InvariantCulture));
+            Settings.Write("Fps", value.ToString(CultureInfo.InvariantCulture));
         }
     }
 
@@ -83,7 +86,7 @@ public class ScreenDuplicator : IDisposable
 
     public bool Initialize()
     {
-        if (double.TryParse(Settings.Read("fps", "30"), out var fps)){
+        if (double.TryParse(Settings.Read("Fps", "30"), out var fps)){
             TargetFps = fps;
         }
         

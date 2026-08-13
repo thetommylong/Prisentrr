@@ -18,10 +18,12 @@
         <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
         
         <Authors>TheTommylong</Authors>
+        <Copyright>Copyright (C) 2026 TheTommylong</Copyright>
+        <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
         <Product>Prisentrr</Product>
-        <Version>1.0.0.0</Version>
-        <AssemblyVersion>1.0.0.0</AssemblyVersion>
-        <FileVersion>1.0.0.0</FileVersion>
+        <Version>$(VERSION)</Version>
+        <AssemblyVersion>$(VERSION)</AssemblyVersion>
+        <FileVersion>$(VERSION)</FileVersion>
         <ApplicationIcon>Assets/application.ico</ApplicationIcon>
     </PropertyGroup>
 

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 @thetommylong
+// SPDX-License-Identifier: GPL-3.0-only
+
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -89,7 +92,7 @@ public class PreviewWindow : Window
         set
         {
             field = value;
-            Settings.Write("scale", value.ToString(CultureInfo.InvariantCulture));
+            Settings.Write("Scale", value.ToString(CultureInfo.InvariantCulture));
             PositionWindowOnIntegratedEdge();
         }
     }
@@ -100,7 +103,7 @@ public class PreviewWindow : Window
         set
         {
             field = value;
-            Settings.Write("location", value.ToString());
+            Settings.Write("Location", value.ToString());
             PositionWindowOnIntegratedEdge();
         }
     }
@@ -110,7 +113,7 @@ public class PreviewWindow : Window
     public PreviewWindow(ScreenDuplicator duplicator)
     {
         Duplicator = duplicator;
-        if (Enum.TryParse<Location>(Settings.Read("location", "Auto").Replace(" ", ""), out var parsedLoc))
+        if (Enum.TryParse<Location>(Settings.Read("Location", "Auto").Replace(" ", ""), out var parsedLoc))
             DockedLocation = parsedLoc;
         
         Log.Information("Initializing PreviewWindow...");
@@ -135,7 +138,7 @@ public class PreviewWindow : Window
 
             Title = "TV Preview";
 
-            if (double.TryParse(Settings.Read("scale", "1"), out var scale))
+            if (double.TryParse(Settings.Read("Scale", "1"), out var scale))
             {
                 Scale = scale;
                 Width = OriginalWidth * scale;

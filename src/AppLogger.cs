@@ -1,3 +1,6 @@
+// Copyright (C) 2026 @thetommylong
+// SPDX-License-Identifier: GPL-3.0-only
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Serilog;
