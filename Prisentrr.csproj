@@ -29,8 +29,8 @@
         <DebugSymbols>false</DebugSymbols>
         <DebugType>none</DebugType>
 
-        <SelfContained>true</SelfContained>
-        <PublishSingleFile>true</PublishSingleFile>
+        <SelfContained>false</SelfContained>
+        <PublishSingleFile>false</PublishSingleFile>
 
         <PublishTrimmed>false</PublishTrimmed>
     </PropertyGroup>
