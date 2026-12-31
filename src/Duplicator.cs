@@ -115,10 +115,10 @@ public class ScreenDuplicator : IDisposable
                     Bottom = desc.DesktopCoordinates.Bottom
                 };
 
-                if (IsInternalDisplay(desc))
+                if (IsPrimaryDisplay(desc))
                 {
                     InternalBounds = bounds;
-                    Log.Debug("Found internal display: {DeviceName}", desc.DeviceName);
+                    Log.Debug("Skipping primary display: {DeviceName} ({Width}x{Height})", desc.DeviceName, bounds.Width, bounds.Height);
                 }
                 else
                 {
@@ -129,7 +129,8 @@ public class ScreenDuplicator : IDisposable
                     _outputDesc = desc;
                     _output = output.QueryInterface<IDXGIOutput1>();
 
-                    Log.Information("Found external display for duplication: {DeviceName} ({Width}x{Height})", desc.DeviceName, Width, Height);
+                    Log.Information("Selected external display for duplication: {DeviceName} ({Width}x{Height}) at ({Left},{Top})",
+                        desc.DeviceName, Width, Height, bounds.Left, bounds.Top);
 
                     if (D3D11.D3D11CreateDevice(
                             adapter,
@@ -183,7 +184,7 @@ public class ScreenDuplicator : IDisposable
         }
 
         factory?.Dispose();
-        Log.Warning("Could not find a valid external display for duplication.");
+        Log.Warning("No non-primary display found for duplication (only the Windows primary monitor is attached, or all outputs were primary).");
         return false;
     }
 
@@ -374,18 +375,21 @@ public class ScreenDuplicator : IDisposable
         _output = null;
     }
 
-    private bool IsInternalDisplay(OutputDescription desc)
+    // Primary = presenter's main screen. First non-primary wins as "external" (projector).
+    // shortcut: multi-external picks DXGI enum order, add tray picker when needed
+    private bool IsPrimaryDisplay(OutputDescription desc)
     {
-        if (desc.DeviceName.Contains("DISPLAY1")) return true;
-
         var monitorInfo = new MONITORINFOEX();
         monitorInfo.cbSize = Marshal.SizeOf(monitorInfo);
 
-        if (GetMonitorInfo(desc.Monitor, ref monitorInfo))
-            if ((monitorInfo.dwFlags & 1) != 0)
-                return true;
+        if (!GetMonitorInfo(desc.Monitor, ref monitorInfo))
+        {
+            Log.Warning("GetMonitorInfo failed for {DeviceName}; treating as non-primary.", desc.DeviceName);
+            return false;
+        }
 
-        return false;
+        const int MonitorInfoFPrimary = 1;
+        return (monitorInfo.dwFlags & MonitorInfoFPrimary) != 0;
     }
 
     // ReSharper disable InconsistentNaming
